@@ -1,0 +1,13 @@
+{
+  "functions": {
+    "api/extract.js": { "maxDuration": 60 },
+    "api/save.js": { "maxDuration": 30 },
+    "api/clear-all.js": { "maxDuration": 30 }
+  },
+  "rewrites": [
+    { "source": "/api/auth/:action", "destination": "/api/auth?action=:action" },
+    { "source": "/api/uploads/:action", "destination": "/api/uploads?action=:action" },
+    { "source": "/api/extract/status", "destination": "/api/extract?action=status" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ]
+}
