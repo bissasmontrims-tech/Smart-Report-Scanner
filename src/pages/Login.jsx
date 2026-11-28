@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import { LogIn } from 'lucide-react';
 import { useApp } from '../hooks/useApp.jsx';
