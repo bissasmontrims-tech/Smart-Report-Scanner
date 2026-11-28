@@ -8,7 +8,7 @@
 ## ১. প্রযুক্তি
 - Frontend: React + Vite + Tailwind CSS + React Router + Lucide
 - Backend: Vercel Serverless (Node.js, `api/` ফোল্ডার)
-- OCR: Gemini API (`GEMINI_MODEL`, ডিফল্ট `gemini-2.5-flash`)
+- OCR: Gemini API (`GEMINI_MODEL`, ডিফল্ট `gemini-2.5-flash-lite`)
 - ডেটা: Google Sheets API (Service Account)
 - ছবি/PDF স্টোরেজ: S3-compatible bucket (AWS S3, Cloudflare R2, Backblaze B2, MinIO) – ব্রাউজার সরাসরি signed URL-এ আপলোড করে
 
@@ -34,7 +34,7 @@ vercel dev                  # ফ্রন্টএন্ড + API একসা�
 
 ## ৪. Gemini API সেটআপ
 1. https://aistudio.google.com/apikey থেকে API key নিন → `GEMINI_API_KEY`।
-2. হাতের লেখা খারাপ হলে `GEMINI_MODEL` আরও শক্তিশালী মডেলে বদলান (খরচ/গতি বাড়বে)।
+2. Vercel Hobby-র ৬০ সেকেন্ড সীমার জন্য শুরুতে `GEMINI_MODEL=gemini-2.5-flash-lite` ব্যবহার করুন। হাতের লেখা খুব জটিল হলে `gemini-2.5-flash` পরীক্ষা করতে পারেন, তবে এটি ধীর হতে পারে।
 
 ## ৫. স্টোরেজ সেটআপ (উদাহরণ: Cloudflare R2)
 1. Cloudflare → R2 → Bucket তৈরি করুন → `STORAGE_BUCKET`।
@@ -92,11 +92,11 @@ Admin = `ADMIN_USERNAME` + `ADMIN_PASSWORD_HASH`। বাকি ইউজার
 `POST /api/auth/login|logout`, `GET /api/auth/me`, `POST /api/uploads/create|complete`, `POST /api/extract`, `GET /api/extract/status`, `POST /api/save`, `GET /api/sections`, `GET|PUT|DELETE /api/records`, `GET /api/history`, `POST /api/clear-all`, `GET|POST|PATCH|DELETE /api/users`।
 Vercel Hobby প্ল্যানে ১২টি function সীমা থাকায় `auth` ও `uploads` এক ফাইলে রাখা হয়েছে এবং `vercel.json` rewrite দিয়ে ঠিক URL চালু রাখা হয়েছে।
 
-**ব্যাচ প্রসেসিং:** ব্রাউজার প্রতিটি ফাইল আলাদাভাবে (১) signed URL নেয়, (২) সরাসরি স্টোরেজে আপলোড করে, (৩) `/api/extract` কল করে। একসাথে `OCR_BATCH_SIZE` (ডিফল্ট ৩) টি চলে। একটি ব্যর্থ হলে বাকিরা চলতে থাকে; ব্যর্থগুলো *Retry failed* দিয়ে আবার চলে (আপলোড হয়ে থাকলে আবার আপলোড হয় না)। আলাদা background-job কিউ নেই — ব্রাউজার ট্যাব খোলা থাকতে হবে।
+**ব্যাচ প্রসেসিং:** ব্রাউজার প্রতিটি ফাইল আলাদাভাবে (১) signed URL নেয়, (২) সরাসরি স্টোরেজে আপলোড করে, (৩) `/api/extract` কল করে। একসাথে `OCR_BATCH_SIZE` (ডিফল্ট ১) টি চলে, যাতে Gemini-তে একসঙ্গে বেশি অনুরোধ গিয়ে timeout না হয়। PDF chunk concurrency ৩ থেকে ২ করা হয়েছে। একটি ব্যর্থ হলে বাকিরা চলতে থাকে; ব্যর্থগুলো *Retry failed* দিয়ে আবার চলে (আপলোড হয়ে থাকলে আবার আপলোড হয় না)। আলাদা background-job কিউ নেই — ব্রাউজার ট্যাব খোলা থাকতে হবে।
 
 ## ১২. বাস্তব সীমাবদ্ধতা (দাবি করা হচ্ছে না যে "আনলিমিটেড")
 - ডিফল্ট: প্রতি import-এ সর্বোচ্চ `MAX_FILES_PER_IMPORT=100` ফাইল, প্রতি ফাইল `MAX_FILE_MB=20` MB, PDF `MAX_PDF_PAGES=40` পৃষ্ঠা (সব env দিয়ে বদলানো যায়)।
-- Vercel function সময়সীমা (Hobby: 60 সেকেন্ড), Gemini API-র rate limit/কোটা, Google Sheets API-র প্রতি মিনিটের কোটা — এগুলোর বাইরে যাওয়া যাবে না।
+- Vercel function সময়সীমা (Hobby: 60 সেকেন্ড), Gemini API-র rate limit/কোটা, Google Sheets API-র প্রতি মিনিটের কোটা — এগুলোর বাইরে যাওয়া যাবে না। ৪৫ সেকেন্ডের OCR timeout দীর্ঘ অনুরোধকে আগেই থামায়; এটি দীর্ঘ PDF-কে background job-এ রূপান্তর করে না।
 - বড় PDF `PDF_PAGES_PER_CALL` পৃষ্ঠার টুকরোয় ভেঙে Gemini-তে পাঠানো হয়; প্রতিটি রো-এর পৃষ্ঠা নম্বর রেকর্ড হয়।
 - ক্যামেরা (লাইভ প্রিভিউ) শুধু HTTPS বা localhost-এ কাজ করে।
 - Record edit/delete/clear-all শিটের সারি নম্বরে কাজ করে; একসাথে দুজন admin এডিট করলে শেষ লেখাই টিকবে।

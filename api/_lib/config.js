@@ -18,7 +18,7 @@ export const int = (v, d) => {
 };
 
 export const getConfig = () => ({
-  batchSize: int(process.env.OCR_BATCH_SIZE, 3),
+  batchSize: int(process.env.OCR_BATCH_SIZE, 1),
   maxFileMB: int(process.env.MAX_FILE_MB, 20),
   maxFiles: int(process.env.MAX_FILES_PER_IMPORT, 100),
   pdfPagesPerCall: int(process.env.PDF_PAGES_PER_CALL, 4),

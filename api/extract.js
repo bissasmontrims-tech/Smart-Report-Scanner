@@ -90,7 +90,7 @@ export default wrap(async (req, res) => {
       (await d.copyPages(src, idx)).forEach((p) => d.addPage(p));
       chunks.push({ bytes: await d.save(), offset: s, count: idx.length });
     }
-    const parts = await mapLimit(chunks, 3, async (c) => {
+    const parts = await mapLimit(chunks, 2, async (c) => {
       const rows = await ocr(c.bytes, 'application/pdf', c.count);
       return rows.map((r) => ({ ...r, page: Math.min(c.count, Math.max(1, r.page || 1)) + c.offset }));
     });

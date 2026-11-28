@@ -41,27 +41,69 @@ const SCHEMA = {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Keep the OCR request below Vercel Hobby's 60-second function ceiling.
+ * A single bounded request is more reliable than several long retries.
+ */
 export async function ocr(bytes, mime, pages = 1) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error('GEMINI_API_KEY is not set');
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+
+  // Flash-Lite is the default because this endpoint runs inside a 60s serverless
+  // function. Set GEMINI_MODEL in Vercel only if a different model is required.
+  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite';
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
   const body = JSON.stringify({
     contents: [{ role: 'user', parts: [{ text: PROMPT(pages) }, { inlineData: { mimeType: mime, data: Buffer.from(bytes).toString('base64') } }] }],
     generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: SCHEMA },
   });
-  let lastErr;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body });
-    if (r.ok) {
-      const j = await r.json();
-      const text = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
-      if (!text) throw new Error('Gemini returned no content (possibly blocked)');
-      try { return JSON.parse(text).rows || []; } catch { throw new Error('Gemini returned invalid JSON'); }
+
+  const deadline = Date.now() + 45000;
+  let lastErr = '';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const remaining = deadline - Date.now();
+    if (remaining < 2500) break;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), remaining);
+    let response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body,
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        throw new Error(`Gemini OCR timed out after 45 seconds using ${model}. Try a smaller/clearer image or retry.`);
+      }
+      throw new Error(`Could not reach Gemini: ${err?.message || 'network error'}`);
+    } finally {
+      clearTimeout(timer);
     }
-    lastErr = `Gemini error ${r.status}: ${(await r.text()).slice(0, 160)}`;
-    if ([429, 500, 503].includes(r.status) && attempt < 2) { await sleep(1500 * (attempt + 1)); continue; }
-    break;
+
+    if (response.ok) {
+      const data = await response.json();
+      const output = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
+      if (!output) throw new Error('Gemini returned no content (possibly blocked by safety filters)');
+      try {
+        const parsed = JSON.parse(output);
+        if (!Array.isArray(parsed.rows)) throw new Error('Missing rows array');
+        return parsed.rows;
+      } catch {
+        throw new Error('Gemini returned invalid OCR JSON. Please retry the image.');
+      }
+    }
+
+    const details = (await response.text()).slice(0, 240);
+    lastErr = `Gemini error ${response.status}: ${details}`;
+    // Retry only transient capacity/rate-limit responses, and only if enough
+    // of the 45-second budget remains. Do not retry bad keys or invalid input.
+    if (![429, 500, 503].includes(response.status) || attempt === 1) break;
+    if (Date.now() + 900 >= deadline) break;
+    await sleep(900);
   }
-  throw new Error(lastErr);
+
+  throw new Error(lastErr || `Gemini OCR could not finish within 45 seconds using ${model}.`);
 }
